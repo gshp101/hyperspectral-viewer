@@ -7,7 +7,7 @@ import pytest
 from hsview import annotations as ann_io
 from hsview.annotations import Annotation, AnnotationStore
 from hsview.demo import make_demo_cube
-from hsview.io import Cube, LoadError, is_label_image, load_cube, load_filter, resolve_image_id, unpack_raw_frame
+from hsview.io import Cube, LoadError, cube_from_dict, is_label_image, load_cube, load_filter, resolve_image_id, save_cube, unpack_raw_frame
 from hsview.processing import (
     apply_filter, band_image, compose, contrast_bias_lut, parse_band_spec, pixel_spectrum, polygon_pixels, rect_pixels,
 )
@@ -555,3 +555,29 @@ def test_feature_transform_rejects_unknown_intensity_mode():
 
     with pytest.raises(ValueError, match="intensity"):
         FeatureTransform("normalize")
+
+
+def test_dict_cube_with_few_rows_is_not_transposed():
+    ref = np.zeros((10, 30, 20))
+    lbl = np.zeros((10, 30, 3), np.uint8)
+    cube = cube_from_dict({"ref": ref, "lbl": lbl}, "x")
+    assert cube.shape == (10, 30, 20) and cube.reference is not None
+    cube = cube_from_dict({"ref": ref, "wavelengths": np.arange(20.0)}, "x")
+    assert cube.shape == (10, 30, 20) and cube.wavelengths is not None
+
+
+@pytest.mark.parametrize("ext", ["pkl", "npz", "h5"])
+@pytest.mark.parametrize("extra", ["reference", "wavelengths"])
+def test_saved_cube_with_few_rows_reopens_unswapped(tmp_path, ext, extra):
+    data = np.arange(10 * 30 * 20, dtype=float).reshape(10, 30, 20)
+    value = np.zeros((10, 30, 3), np.uint8) if extra == "reference" else np.arange(20.0)
+    path = tmp_path / f"cube.{ext}"
+    save_cube(path, Cube(data, **{extra: value}))
+    cube = load_cube(path)
+    assert np.array_equal(cube.data, data)
+    assert np.array_equal(getattr(cube, extra), value)
+
+
+def test_band_first_dict_cube_is_still_detected():
+    cube = cube_from_dict({"ref": np.zeros((4, 30, 20)), "wavelengths": np.arange(4.0)}, "x")
+    assert cube.shape == (30, 20, 4) and cube.wavelengths is not None
