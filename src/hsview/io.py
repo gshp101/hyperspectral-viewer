@@ -85,6 +85,19 @@ def _to_rows_cols_bands(arr: np.ndarray, band_axis: int | None) -> np.ndarray:
     return np.moveaxis(arr, band_axis, 2)
 
 
+def _confirmed_band_axis(arr: np.ndarray, wavelengths, reference, band_axis: int | None) -> int | None:
+    """2 if a matching reference image or wavelength list shows that ``arr`` is (rows, cols, bands).
+
+    Otherwise ``band_axis`` unchanged. The guess from the sizes alone fails for cubes with few rows.
+    """
+    if band_axis is None and arr.ndim == 3:
+        if reference is not None and np.squeeze(np.asarray(reference)).shape[:2] == arr.shape[:2]:
+            return 2
+        if wavelengths is not None and np.size(wavelengths) == arr.shape[2]:
+            return 2
+    return band_axis
+
+
 # ---------------------------------------------------------------- readers
 def load_envi(path: str | Path, **_) -> Cube:
     import spectral.io.envi as envi
@@ -156,6 +169,7 @@ def load_hdf5(path: str | Path, band_axis: int | None = None, dataset: str | Non
             history = None
         if history:
             metadata["analysis"] = history
+    band_axis = _confirmed_band_axis(arr, wavelengths, reference, band_axis)
     return Cube(_to_rows_cols_bands(arr, band_axis), wavelengths, units, f"{path.stem}:{dataset}", metadata,
                 reference=reference)
 
@@ -222,6 +236,7 @@ def cube_from_dict(d: dict, name: str, band_axis: int | None = None) -> Cube:
     if arr.ndim != 3:
         raise LoadError(f"The cube must be a 3-D array, got shape {arr.shape}")
     wl = d.get("wavelengths")
+    band_axis = _confirmed_band_axis(arr, wl, reference, band_axis)
     metadata = {}
     if isinstance(d.get("processing"), list) and d["processing"]:
         metadata["analysis"] = list(d["processing"])  # analyses applied before the cube was saved
